@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>PCIE Remote Switch</title>
+    <meta charset='utf-8' />
+    <meta name='viewport' content='width=device-width, initial-scale=1, user-scalable=no' />
+    <script src="./vue.min.js"></script>
+    <script src="./axios.min.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f0f2f5; color: #333; }
+        .header { background: linear-gradient(135deg, #E64A19, #FF5722); color: #fff; padding: 16px 20px; }
+        .header .title { font-size: 1.3em; font-weight: 700; }
+        .header .subtitle { font-size: 0.8em; opacity: 0.85; margin-top: 2px; }
+        .tabs-bar { display: flex; background: #fff; border-bottom: 2px solid #eee; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+        .tabs-bar a { flex: 1; min-width: 0; text-align: center; padding: 12px 6px; font-size: 14px; color: #666; text-decoration: none; border-bottom: 3px solid transparent; white-space: nowrap; cursor: pointer; transition: all 0.2s; }
+        .tabs-bar a:hover { color: #E64A19; }
+        .tabs-bar a.active { color: #E64A19; border-bottom-color: #E64A19; font-weight: 600; }
+        .content { padding: 16px; max-width: 600px; margin: 0 auto; }
+        .card { background: #fff; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 16px; overflow: hidden; }
+        .card-header { background: #fafafa; padding: 12px 16px; font-weight: 600; font-size: 15px; border-bottom: 1px solid #eee; }
+        .card-body { padding: 16px; }
+        .info-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #f0f0f0; }
+        .info-row:last-child { border-bottom: none; }
+        .info-label { color: #888; font-size: 14px; flex-shrink: 0; margin-right: 12px; }
+        .info-value { font-size: 14px; font-weight: 500; text-align: right; word-break: break-all; }
+        .btn { display: flex; align-items: center; justify-content: center; width: 100%; padding: 14px; font-size: 16px; font-weight: 600; color: #fff; border: none; border-radius: 10px; cursor: pointer; transition: transform 0.2s, opacity 0.2s; text-align: center; }
+        .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+        .btn:active:not(:disabled) { transform: scale(0.98); }
+        .btn-label { display: inline-flex; align-items: center; justify-content: center; min-width: 18ch; line-height: 20px; white-space: nowrap; }
+        .btn-power { height: 52px; padding-top: 0; padding-bottom: 0; background: linear-gradient(180deg, #4CAF50, #388E3C); }
+        .btn-power.force { background: linear-gradient(180deg, #f44336, #c62828); }
+        .btn-save { background: linear-gradient(180deg, #2196F3, #1565C0); }
+        .btn-upload { background: linear-gradient(180deg, #FF9800, #E65100); margin-top: 12px; }
+        .checkbox-row { display: flex; align-items: center; gap: 10px; padding: 14px 0; }
+        .checkbox-row input[type="checkbox"] { width: 20px; height: 20px; accent-color: #f44336; cursor: pointer; }
+        .checkbox-row label { font-size: 14px; color: #555; user-select: none; cursor: pointer; }
+        .status-badge { display: inline-block; padding: 4px 14px; border-radius: 20px; font-size: 13px; font-weight: 600; }
+        .status-on { background: #e8f5e9; color: #2e7d32; }
+        .status-off { background: #ffebee; color: #c62828; }
+        .form-group { margin-bottom: 14px; }
+        .form-group label { display: block; font-size: 13px; color: #888; margin-bottom: 4px; }
+        .form-group input { width: 100%; padding: 10px 12px; border: 1px solid #ddd; border-radius: 8px; font-size: 15px; outline: none; transition: border-color 0.2s; }
+        .form-group input:focus { border-color: #E64A19; }
+        .ssid-row { display: flex; gap: 8px; }
+        .ssid-row input { flex: 1; }
+        .btn-scan { width: auto !important; padding: 10px 16px !important; font-size: 13px !important; background: linear-gradient(180deg, #78909C, #546E7A); border-radius: 8px !important; flex-shrink: 0; }
+        .scan-list { max-height: 160px; overflow-y: auto; border: 1px solid #eee; border-radius: 8px; margin-bottom: 14px; }
+        .scan-item { padding: 8px 12px; cursor: pointer; font-size: 14px; border-bottom: 1px solid #f0f0f0; display: flex; justify-content: space-between; }
+        .scan-item:last-child { border-bottom: none; }
+        .scan-item:active { background: #e3f2fd; }
+        .file-upload { border: 2px dashed #ddd; border-radius: 10px; padding: 20px; text-align: center; cursor: pointer; margin-bottom: 4px; transition: border-color 0.2s; }
+        .file-upload:active { border-color: #E64A19; }
+        .file-upload input { display: none; }
+        .file-upload .label { color: #888; font-size: 14px; }
+        .file-upload .filename { color: #333; font-weight: 500; margin-top: 4px; font-size: 13px; }
+        .progress-bar { width: 100%; height: 6px; background: #eee; border-radius: 3px; margin-top: 10px; overflow: hidden; }
+        .progress-bar .fill { height: 100%; background: linear-gradient(90deg, #4CAF50, #81C784); transition: width 0.3s; }
+        .msg { padding: 10px 14px; border-radius: 8px; font-size: 14px; margin-bottom: 12px; }
+        .msg-success { background: #e8f5e9; color: #2e7d32; }
+        .msg-error { background: #ffebee; color: #c62828; }
+        .power-section { text-align: center; padding: 10px 0; }
+    </style>
+</head>
+
+<body>
+    <div id="app">
+        <div class="header">
+            <div class="title">PCIE Remote Switch</div>
+            <div class="subtitle">{{ status.ip || '...' }}</div>
+        </div>
+        <div class="tabs-bar">
+            <a v-for="(item, index) in tabs" @click="changeTab(index)"
+                :class="{'active': tabIndex == index}">{{item}}</a>
+        </div>
+        <div class="content">
+            <!-- Power Tab -->
+            <div v-show="tabIndex == 0">
+                <div class="card">
+                    <div class="card-header">Remote Power Control</div>
+                    <div class="card-body">
+                        <div class="info-row">
+                            <span class="info-label">Target</span>
+                            <span class="info-value">{{ status.clientId || '—' }}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">State</span>
+                            <span class="info-value">
+                                <span class="status-badge"
+                                    :class="status.powerState === 'ON' ? 'status-on' : 'status-off'">
+                                    {{ status.powerState || '--' }}
+                                </span>
+                            </span>
+                        </div>
+                        <div class="checkbox-row">
+                            <input type="checkbox" id="forceShutdown" v-model="forceShutdown">
+                            <label for="forceShutdown">Force shutdown (hold power button 10s)</label>
+                        </div>
+                        <div class="power-section">
+                            <button class="btn btn-power" :class="{'force': forceShutdown}" @click="pressPower"
+                                :disabled="buttonDisabled">
+                                <span v-if="buttonDisabled" class="btn-label">{{ forceShutdown ? 'Holding... (10s)' : 'Pressing...'
+                                    }}</span>
+                                <span v-else class="btn-label">{{ forceShutdown ? '⚠ Force Shutdown' : 'Press Power Button' }}</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Status Tab -->
+            <div v-show="tabIndex == 1">
+                <div class="card">
+                    <div class="card-header">Device Status</div>
+                    <div class="card-body">
+                        <div class="info-row">
+                            <span class="info-label">Target</span>
+                            <span class="info-value">{{ status.clientId }}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">State</span>
+                            <span class="info-value">
+                                <span class="status-badge"
+                                    :class="status.powerState === 'ON' ? 'status-on' : 'status-off'">
+                                    {{ status.powerState }}
+                                </span>
+                            </span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Free Heap</span>
+                            <span class="info-value">{{ status.freeHeap }}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">WiFi Signal</span>
+                            <span class="info-value">{{ status.rssi }}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">IP Address</span>
+                            <span class="info-value">{{ status.ip }}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">WiFi Channel</span>
+                            <span class="info-value">{{ status.channel }}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Up Time</span>
+                            <span class="info-value">{{ fmtUpTime() }}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Debug Msg</span>
+                            <span class="info-value" style="word-break:break-all;">{{ status.debugMsg === null ? 'null' : status.debugMsg }}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- WiFi Tab -->
+            <div v-show="tabIndex == 2">
+                <div class="card">
+                    <div class="card-header">Current WiFi</div>
+                    <div class="card-body">
+                        <div class="info-row">
+                            <span class="info-label">SSID</span>
+                            <span class="info-value">{{ wifiInfo.ssid || '—' }}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">IP Address</span>
+                            <span class="info-value">{{ wifiInfo.ip || '—' }}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">MAC Address</span>
+                            <span class="info-value">{{ wifiInfo.mac || '—' }}</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-header">Edit WiFi</div>
+                    <div class="card-body">
+                        <div class="form-group">
+                            <label>SSID</label>
+                            <div class="ssid-row">
+                                <input v-model="wifiEdit.ssid" placeholder="Enter WiFi SSID">
+                                <button class="btn btn-scan" @click="scanWifi" :disabled="scanning">
+                                    {{ scanning ? '...' : 'Scan' }}
+                                </button>
+                            </div>
+                        </div>
+                        <div v-if="scanResults.length" class="scan-list">
+                            <div v-for="net in scanResults" class="scan-item"
+                                @click="wifiEdit.ssid = net.ssid">
+                                <span>{{ net.ssid }}</span>
+                                <span style="color:#999;font-size:12px;">{{ net.rssi }}dBm</span>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>Password</label>
+                            <input v-model="wifiEdit.password" type="password" placeholder="Enter WiFi Password">
+                        </div>
+                        <div :class="['msg', 'msg-' + wifiMsg.type]" v-if="wifiMsg.text">{{ wifiMsg.text }}</div>
+                        <button class="btn btn-save" @click="saveWifi" :disabled="wifiSaving">
+                            {{ wifiSaving ? 'Saving...' : 'Save & Reboot' }}
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Update Tab -->
+            <div v-show="tabIndex == 3">
+                <div class="card">
+                    <div class="card-header">Firmware Update</div>
+                    <div class="card-body">
+                        <div class="info-row">
+                            <span class="info-label">Current Version</span>
+                            <span class="info-value">{{ versionInfo.firmware }}</span>
+                        </div>
+                        <div class="file-upload" @click="$refs.fwFile.click()">
+                            <input type="file" ref="fwFile" accept=".bin,.bin.gz" @change="fileChange('firmware', $event)">
+                            <div class="label">{{ firmwareFileName || 'Click to select firmware (.bin)' }}</div>
+                        </div>
+                        <button class="btn btn-upload" @click="submitUpdate('firmware')"
+                            :disabled="!firmwareFile || uploading">
+                            {{ uploading === 'firmware' ? 'Uploading...' : 'Upload Firmware' }}
+                        </button>
+                        <div class="progress-bar" v-if="uploading === 'firmware'">
+                            <div class="fill" :style="{width: uploadProgress + '%'}"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-header">Filesystem Update</div>
+                    <div class="card-body">
+                        <div class="info-row">
+                            <span class="info-label">Current Version</span>
+                            <span class="info-value">{{ versionInfo.filesystem }}</span>
+                        </div>
+                        <div class="file-upload" @click="$refs.fsFile.click()">
+                            <input type="file" ref="fsFile" accept=".bin,.bin.gz" @change="fileChange('filesystem', $event)">
+                            <div class="label">{{ filesystemFileName || 'Click to select filesystem (.bin)' }}</div>
+                        </div>
+                        <button class="btn btn-upload" @click="submitUpdate('filesystem')"
+                            :disabled="!fileSystemFile || uploading">
+                            {{ uploading === 'filesystem' ? 'Uploading...' : 'Upload Filesystem' }}
+                        </button>
+                        <div class="progress-bar" v-if="uploading === 'filesystem'">
+                            <div class="fill" :style="{width: uploadProgress + '%'}"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- About Tab -->
+            <div v-show="tabIndex == 4">
+                <div class="card">
+                    <div class="card-header">Firmware Info</div>
+                    <div class="card-body">
+                        <div class="info-row">
+                            <span class="info-label">Firmware Version</span>
+                            <span class="info-value">{{ versionInfo.firmware }}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Build Date</span>
+                            <span class="info-value">{{ versionInfo.buildDate }}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Build Time</span>
+                            <span class="info-value">{{ versionInfo.buildTime }}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Filesystem Version</span>
+                            <span class="info-value">{{ versionInfo.filesystem }}</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-header">Hardware Info</div>
+                    <div class="card-body">
+                        <div class="info-row">
+                            <span class="info-label">Chip ID</span>
+                            <span class="info-value">{{ deviceInfo.chipId }}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">CPU Freq</span>
+                            <span class="info-value">{{ deviceInfo.cpuFreq }}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Flash ID</span>
+                            <span class="info-value">{{ deviceInfo.flashChipId }}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Flash Size</span>
+                            <span class="info-value">{{ deviceInfo.flashChipSize }}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Firmware Size</span>
+                            <span class="info-value">{{ deviceInfo.sketchSize }}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Firmware Usage</span>
+                            <span class="info-value">{{ deviceInfo.sketchPecent }}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Firmware MD5</span>
+                            <span class="info-value">{{ deviceInfo.sketchMD5 }}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">MAC Address</span>
+                            <span class="info-value">{{ deviceInfo.macAddr }}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        var app = new Vue({
+            el: "#app",
+            data: {
+                tabs: ["Power", "Status", "WiFi", "Update", "About"],
+                tabIndex: 0,
+                status: { debugMsg: null },
+                deviceInfo: {},
+                versionInfo: {},
+                wifiInfo: {},
+                wifiEdit: { ssid: '', password: '' },
+                wifiMsg: { type: '', text: '' },
+                wifiSaving: false,
+                scanResults: [],
+                scanning: false,
+                firmwareFile: null,
+                fileSystemFile: null,
+                firmwareFileName: '',
+                filesystemFileName: '',
+                forceShutdown: false,
+                buttonDisabled: false,
+                uploading: false,
+                uploadProgress: 0,
+            },
+            methods: {
+                changeTab: function (index) {
+                    this.tabIndex = index;
+                    var name = this.tabs[index];
+                    if (name === 'Status' || name === 'Power') this.getStatus();
+                    else if (name === 'WiFi') this.getWifiInfo();
+                    else if (name === 'Update') this.getVersionInfo();
+                    else if (name === 'About') { this.getVersionInfo(); this.getDeviceInfo(); }
+                },
+                fmtUpTime: function () {
+                    var time = this.status && this.status.upTime;
+                    if (!time && time !== 0) return '—';
+                    function pad(n) { return n < 10 ? '0' + n : n; }
+                    var s = pad(time % 60);
+                    var m = pad(Math.floor(time / 60 % 60));
+                    var h = pad(Math.floor(time / 3600 % 24));
+                    var d = Math.floor(time / 86400);
+                    return d + 'd ' + h + ':' + m + ':' + s;
+                },
+                getStatus: function () {
+                    axios.get("/status").then(function (r) { app.status = r.data; });
+                },
+                getDeviceInfo: function () {
+                    axios.get("/deviceInfo").then(function (r) { app.deviceInfo = r.data; });
+                },
+                getVersionInfo: function () {
+                    axios.get("/version").then(function (r) { app.versionInfo = r.data; });
+                },
+                getWifiInfo: function () {
+                    axios.get("/wifiInfo").then(function (r) { app.wifiInfo = r.data; });
+                },
+                pressPower: function () {
+                    if (this.buttonDisabled) return;
+                    if (this.forceShutdown && !confirm('Force shutdown will hold the power button for 10 seconds. Continue?')) return;
+                    this.buttonDisabled = true;
+                    var duration = this.forceShutdown ? 10000 : 500;
+                    axios.get("/click?duration=" + duration).then(function () {
+                        app.buttonDisabled = false;
+                        setTimeout(function () { app.getStatus(); }, 1000);
+                    }, function () {
+                        alert("Failed to send command");
+                        app.buttonDisabled = false;
+                    });
+                },
+                scanWifi: function () {
+                    this.scanning = true;
+                    this.scanResults = [];
+                    axios.get("/scan").then(function (r) {
+                        app.scanResults = r.data;
+                        app.scanning = false;
+                    }, function () {
+                        app.scanning = false;
+                    });
+                },
+                saveWifi: function () {
+                    if (!this.wifiEdit.ssid) { this.wifiMsg = { type: 'error', text: 'SSID is required' }; return; }
+                    if (!confirm('Save WiFi settings and reboot device?')) return;
+                    this.wifiSaving = true;
+                    this.wifiMsg = { type: '', text: '' };
+                    var params = new URLSearchParams();
+                    params.append('ssid', this.wifiEdit.ssid);
+                    params.append('password', this.wifiEdit.password);
+                    axios.post("/saveWifi", params).then(function () {
+                        app.wifiMsg = { type: 'success', text: 'Saved! Device is rebooting...' };
+                        app.wifiSaving = false;
+                    }, function () {
+                        app.wifiMsg = { type: 'error', text: 'Failed to save' };
+                        app.wifiSaving = false;
+                    });
+                },
+                fileChange: function (type, event) {
+                    var file = event.target.files[0];
+                    if (type === 'firmware') { this.firmwareFile = file; this.firmwareFileName = file ? file.name : ''; }
+                    else { this.fileSystemFile = file; this.filesystemFileName = file ? file.name : ''; }
+                },
+                submitUpdate: function (name) {
+                    var formData = new FormData();
+                    if (name === 'firmware') formData.append('firmware', this.firmwareFile);
+                    else formData.append('filesystem', this.fileSystemFile);
+                    this.uploading = name;
+                    this.uploadProgress = 0;
+                    var self = this;
+                    axios.post("/update", formData, {
+                        onUploadProgress: function (e) {
+                            if (e.total) self.uploadProgress = Math.round(e.loaded * 100 / e.total);
+                        }
+                    }).then(function (r) {
+                        self.uploading = false;
+                        if (r.data && r.data.indexOf && r.data.indexOf("Success") !== -1) alert("Upgrade Success! Device is rebooting...");
+                        else alert("Upgrade result: " + (r.data || 'Unknown'));
+                    }, function () {
+                        self.uploading = false;
+                        alert("Upload failed or device is rebooting...");
+                    });
+                }
+            }
+        });
+        app.changeTab(0);
+    </script>
+</body>
+
+</html>

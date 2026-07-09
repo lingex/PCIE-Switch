@@ -1,0 +1,7 @@
+{
+  "id":"PCIE-SW-MSI",
+  "wifi": {
+    "ssid": "your_ssid",
+    "password": "your_password"
+  }
+}
