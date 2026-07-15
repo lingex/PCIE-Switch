@@ -314,6 +314,18 @@
     </div>
 
     <script>
+        var ACTIVE_TAB_KEY = 'pcie-switch-active-tab';
+
+        function getSavedTabIndex(tabCount) {
+            try {
+                var savedIndex = Number(localStorage.getItem(ACTIVE_TAB_KEY));
+                if (Number.isInteger(savedIndex) && savedIndex >= 0 && savedIndex < tabCount) return savedIndex;
+            } catch (e) {
+                // Storage may be disabled; fall back to the default tab.
+            }
+            return 0;
+        }
+
         var app = new Vue({
             el: "#app",
             data: {
@@ -340,6 +352,11 @@
             methods: {
                 changeTab: function (index) {
                     this.tabIndex = index;
+                    try {
+                        localStorage.setItem(ACTIVE_TAB_KEY, index);
+                    } catch (e) {
+                        // Tab switching should still work when storage is unavailable.
+                    }
                     var name = this.tabs[index];
                     if (name === 'Status' || name === 'Power') this.getStatus();
                     else if (name === 'WiFi') this.getWifiInfo();
@@ -434,7 +451,7 @@
                 }
             }
         });
-        app.changeTab(0);
+        app.changeTab(getSavedTabIndex(app.tabs.length));
     </script>
 </body>
 
