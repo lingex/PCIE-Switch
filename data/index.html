@@ -60,7 +60,17 @@
         .msg { padding: 10px 14px; border-radius: 8px; font-size: 14px; margin-bottom: 12px; }
         .msg-success { background: #e8f5e9; color: #2e7d32; }
         .msg-error { background: #ffebee; color: #c62828; }
+        .msg-info { background: #e3f2fd; color: #1565c0; }
         .power-section { text-align: center; padding: 10px 0; }
+        .config-help { color: #777; font-size: 13px; line-height: 1.5; margin-bottom: 12px; }
+        .config-editor { width: 100%; min-height: 300px; resize: vertical; padding: 12px; border: 1px solid #ddd; border-radius: 8px; background: #fafafa; color: #333; font: 13px/1.5 Consolas, Monaco, monospace; outline: none; tab-size: 2; }
+        .config-editor:focus { border-color: #E64A19; background: #fff; }
+        .config-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+        .config-actions .btn { padding: 11px 8px; font-size: 14px; }
+        .btn-check { background: linear-gradient(180deg, #78909C, #546E7A); }
+        .btn-reload { background: linear-gradient(180deg, #26A69A, #00796B); }
+        .btn-restart { background: linear-gradient(180deg, #EF5350, #C62828); }
+        @media (max-width: 420px) { .config-actions { grid-template-columns: 1fr; } }
     </style>
 </head>
 
@@ -205,8 +215,39 @@
                 </div>
             </div>
 
-            <!-- Update Tab -->
+            <!-- Advance Tab -->
             <div v-show="tabIndex == 3">
+                <div class="card">
+                    <div class="card-header">Configuration File</div>
+                    <div class="card-body">
+                        <div class="config-help">
+                            Directly edit /config.json. JSON is checked in the browser and again on the device before an atomic save and hot-load.
+                        </div>
+                        <textarea class="config-editor" v-model="configText" @input="scheduleConfigValidation"
+                            aria-label="config.json editor" spellcheck="false"
+                            placeholder="Loading config.json..."></textarea>
+                        <div :class="['msg', 'msg-' + configMsg.type]" v-if="configMsg.text"
+                            style="margin-top:12px;">{{ configMsg.text }}</div>
+                        <div class="config-actions">
+                            <button class="btn btn-check" @click="formatConfig"
+                                :disabled="configSaving || configReloading">
+                                Check & Format
+                            </button>
+                            <button class="btn btn-reload" @click="loadConfigFile(true)"
+                                :disabled="configSaving || configReloading">
+                                {{ configReloading ? 'Loading...' : 'Reload File' }}
+                            </button>
+                            <button class="btn btn-save" @click="saveConfigFile"
+                                :disabled="configSaving || configReloading">
+                                {{ configSaving ? 'Saving...' : 'Save & Hot-load' }}
+                            </button>
+                            <button class="btn btn-restart" @click="restartDevice"
+                                :disabled="configRestarting">
+                                {{ configRestarting ? 'Restarting...' : 'Restart Device' }}
+                            </button>
+                        </div>
+                    </div>
+                </div>
                 <div class="card">
                     <div class="card-header">Firmware Update</div>
                     <div class="card-body">
@@ -329,7 +370,7 @@
         var app = new Vue({
             el: "#app",
             data: {
-                tabs: ["Power", "Status", "WiFi", "Update", "About"],
+                tabs: ["Power", "Status", "WiFi", "Advance", "About"],
                 tabIndex: 0,
                 status: { debugMsg: null },
                 deviceInfo: {},
@@ -348,6 +389,13 @@
                 buttonDisabled: false,
                 uploading: false,
                 uploadProgress: 0,
+                configText: '',
+                configLoaded: false,
+                configReloading: false,
+                configSaving: false,
+                configRestarting: false,
+                configValidationTimer: null,
+                configMsg: { type: '', text: '' },
             },
             methods: {
                 changeTab: function (index) {
@@ -360,7 +408,10 @@
                     var name = this.tabs[index];
                     if (name === 'Status' || name === 'Power') this.getStatus();
                     else if (name === 'WiFi') this.getWifiInfo();
-                    else if (name === 'Update') this.getVersionInfo();
+                    else if (name === 'Advance') {
+                        this.getVersionInfo();
+                        if (!this.configLoaded && !this.configReloading) this.loadConfigFile(false);
+                    }
                     else if (name === 'About') { this.getVersionInfo(); this.getDeviceInfo(); }
                 },
                 fmtUpTime: function () {
@@ -422,6 +473,133 @@
                     }, function () {
                         app.wifiMsg = { type: 'error', text: 'Failed to save' };
                         app.wifiSaving = false;
+                    });
+                },
+                configErrorMessage: function (error, text) {
+                    var message = error && error.message ? error.message : String(error);
+                    var match = message.match(/position\s+(\d+)/i);
+                    if (!match) return message;
+                    var position = Math.min(Number(match[1]), text.length);
+                    var before = text.slice(0, position);
+                    var lines = before.split('\n');
+                    return 'JSON error at line ' + lines.length + ', column ' +
+                        (lines[lines.length - 1].length + 1) + ': ' + message;
+                },
+                validateConfigShape: function (value) {
+                    if (!value || Array.isArray(value) || typeof value !== 'object') {
+                        throw new Error('The JSON root must be an object');
+                    }
+                    if (value.id !== undefined && value.id !== null) {
+                        if (typeof value.id !== 'string') throw new Error('"id" must be a string');
+                        if (this.utf8Length(value.id) > 64) throw new Error('"id" must not exceed 64 bytes');
+                    }
+                    if (value.wifi !== undefined && value.wifi !== null) {
+                        if (Array.isArray(value.wifi) || typeof value.wifi !== 'object') {
+                            throw new Error('"wifi" must be an object');
+                        }
+                        if (value.wifi.ssid !== undefined && value.wifi.ssid !== null) {
+                            if (typeof value.wifi.ssid !== 'string') throw new Error('"wifi.ssid" must be a string');
+                            if (this.utf8Length(value.wifi.ssid) > 32) throw new Error('"wifi.ssid" must not exceed 32 bytes');
+                        }
+                        if (value.wifi.password !== undefined && value.wifi.password !== null) {
+                            if (typeof value.wifi.password !== 'string') throw new Error('"wifi.password" must be a string');
+                            if (this.utf8Length(value.wifi.password) > 64) throw new Error('"wifi.password" must not exceed 64 bytes');
+                        }
+                    }
+                },
+                utf8Length: function (value) {
+                    return unescape(encodeURIComponent(value)).length;
+                },
+                parseConfig: function (showValid) {
+                    try {
+                        var value = JSON.parse(this.configText);
+                        this.validateConfigShape(value);
+                        if (showValid) this.configMsg = { type: 'success', text: 'JSON and supported fields are valid' };
+                        return value;
+                    } catch (error) {
+                        this.configMsg = { type: 'error', text: this.configErrorMessage(error, this.configText) };
+                        return null;
+                    }
+                },
+                scheduleConfigValidation: function () {
+                    clearTimeout(this.configValidationTimer);
+                    var self = this;
+                    this.configValidationTimer = setTimeout(function () { self.parseConfig(true); }, 250);
+                },
+                formatConfig: function () {
+                    var value = this.parseConfig(false);
+                    if (!value) return;
+                    this.configText = JSON.stringify(value, null, 2) + '\n';
+                    this.configMsg = { type: 'success', text: 'JSON is valid and formatting has been applied' };
+                },
+                httpErrorMessage: function (error) {
+                    var data = error && error.response ? error.response.data : null;
+                    if (data && data.error) return data.error;
+                    if (typeof data === 'string' && data) {
+                        try {
+                            var parsed = JSON.parse(data);
+                            if (parsed.error) return parsed.error;
+                        } catch (e) {
+                            return data;
+                        }
+                    }
+                    return error && error.message ? error.message : 'Request failed';
+                },
+                loadConfigFile: function (showLoading) {
+                    var self = this;
+                    this.configReloading = true;
+                    if (showLoading !== false) this.configMsg = { type: 'info', text: 'Loading config.json...' };
+                    return axios.get("/configFile", {
+                        headers: { 'Cache-Control': 'no-cache' },
+                        transformResponse: [function (data) { return data; }]
+                    }).then(function (r) {
+                        self.configText = typeof r.data === 'string' ? r.data : JSON.stringify(r.data, null, 2) + '\n';
+                        self.configLoaded = true;
+                        self.configReloading = false;
+                        self.parseConfig(true);
+                        return true;
+                    }, function (error) {
+                        self.configReloading = false;
+                        self.configMsg = { type: 'error', text: self.httpErrorMessage(error) };
+                        return false;
+                    });
+                },
+                saveConfigFile: function () {
+                    if (!this.parseConfig(false)) return;
+                    var self = this;
+                    this.configSaving = true;
+                    this.configMsg = { type: 'info', text: 'Saving and hot-loading config.json...' };
+                    axios.post("/configFile", this.configText, {
+                        headers: { 'Content-Type': 'application/json' }
+                    }).then(function (r) {
+                        var result = r.data || {};
+                        self.loadConfigFile(false).then(function (loaded) {
+                            if (loaded) {
+                                if (result.wifiRestartRequired) {
+                                    self.configMsg = { type: 'success', text: 'Saved and hot-loaded. WiFi changed; restart is required.' };
+                                } else if (result.deviceRestartRecommended) {
+                                    self.configMsg = { type: 'success', text: 'Saved and hot-loaded. Device identity changed; restart is recommended.' };
+                                } else {
+                                    self.configMsg = { type: 'success', text: 'Saved and hot-loaded successfully.' };
+                                }
+                            }
+                            self.configSaving = false;
+                        });
+                    }, function (error) {
+                        self.configSaving = false;
+                        self.configMsg = { type: 'error', text: self.httpErrorMessage(error) };
+                    });
+                },
+                restartDevice: function () {
+                    if (!confirm('Restart the device now? Unsaved editor changes will be lost.')) return;
+                    var self = this;
+                    this.configRestarting = true;
+                    axios.post("/reboot").then(function () {
+                        self.configMsg = { type: 'success', text: 'Restart command sent. Reconnecting shortly...' };
+                        setTimeout(function () { location.reload(); }, 5000);
+                    }, function (error) {
+                        self.configRestarting = false;
+                        self.configMsg = { type: 'error', text: self.httpErrorMessage(error) };
                     });
                 },
                 fileChange: function (type, event) {

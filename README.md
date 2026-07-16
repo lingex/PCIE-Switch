@@ -7,6 +7,7 @@ PCIE-Switch is an ESP8266-based remote PC power controller built with PlatformIO
 - Remote power button control through HTTP endpoints and web UI
 - Wi-Fi provisioning mode when no valid Wi-Fi config is available
 - Device configuration stored in LittleFS
+- Advance page with browser/device-side JSON validation and atomic `/config.json` editing
 - OTA firmware update support
 - ESP-NOW command receiver with target filtering and UID deduplication
 
@@ -29,6 +30,21 @@ Example:
 - `id`: device ID used for ESP-NOW target matching
 - `wifi.ssid`: Wi-Fi network name
 - `wifi.password`: Wi-Fi password
+
+The web UI exposes the file editor under the **Advance** tab. It supports:
+
+- Live JSON syntax and supported-field validation
+- Check and pretty-format
+- Reload from LittleFS
+- Atomic save with automatic rollback if the new file cannot be loaded
+- Hot-loading of supported values
+- Device restart when Wi-Fi or identity changes require it
+
+The backing endpoints are:
+
+- `GET /configFile`: read `/config.json`
+- `POST /configFile`: validate, save, and hot-load the JSON request body
+- `POST /reboot`: restart the device
 
 ## ESP-NOW Commands
 

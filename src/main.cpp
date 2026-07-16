@@ -31,6 +31,11 @@ constexpr unsigned long POWER_PRESS_DURATION_MS = 500;
 constexpr unsigned long FORCE_POWER_PRESS_DURATION_MS = 10000;
 constexpr size_t ESPNOW_MAX_PAYLOAD = 250;
 constexpr size_t RECENT_UID_COUNT = 8;
+constexpr const char *CONFIG_FILE = "/config.json";
+constexpr const char *CONFIG_TEMP_FILE = "/config.tmp";
+constexpr const char *CONFIG_BACKUP_FILE = "/config.bak";
+constexpr size_t CONFIG_FILE_MAX_SIZE = 4 * 1024;
+constexpr size_t CONFIG_JSON_CAPACITY = 6 * 1024;
 
 
 // 连接wifi配置
@@ -73,9 +78,11 @@ void loopReport();
 void loopProcessEspNow();
 
 String readFile(const char *path);
-void writeFile(const char *path, const char *content);
-bool loadDeviceConfig();
+bool loadDeviceConfig(bool recoverFiles = true, String *errorMessage = nullptr);
 bool saveDeviceConfig();
+bool validateDeviceConfig(JsonDocument &doc, String &errorMessage);
+bool stageConfigDocument(JsonDocument &doc, bool &hadPreviousConfig, String &errorMessage);
+void finishStagedConfig(bool keepNewConfig, bool hadPreviousConfig);
 void initEspNow();
 void onEspNowRecv(uint8_t *mac_addr, uint8_t *data, uint8_t len);
 bool isDuplicateCommandUid(const String &uid);
@@ -99,6 +106,9 @@ void webVersion();
 void webMockClick();
 void webReboot();
 void webWifiInfo();
+void webConfigFileGet();
+void webConfigFileSave();
+void webSendJsonError(int statusCode, const String &message);
 
 void setup()
 {
@@ -263,59 +273,214 @@ bool connectWifi()
   return true;
 }
 
-bool loadDeviceConfig()
+void resetDeviceConfigValues()
 {
+  deviceId = dev_name;
   clientId = deviceId;
-  if (!LittleFS.exists("/config.json")) {
-    Serial.println("/config.json not found, using defaults");
+  ssid = "";
+  password = "";
+}
+
+bool validateDeviceConfig(JsonDocument &doc, String &errorMessage)
+{
+  if (!doc.is<JsonObject>()) {
+    errorMessage = "Config JSON root must be an object";
     return false;
   }
 
-  String configText = readFile("/config.json");
-  if (configText.length() == 0) {
-    Serial.println("/config.json is empty, using defaults");
-    return false;
-  }
-
-  DynamicJsonDocument doc(512);
-  auto err = deserializeJson(doc, configText);
-  if (err) {
-    Serial.printf("Failed to parse /config.json: %s\n", err.c_str());
-    return false;
-  }
-
-  String configId = doc["id"] | "";
-  if (configId.length() > 0) {
-    deviceId = configId;
-    clientId = configId;
+  JsonVariant idNode = doc["id"];
+  if (!idNode.isNull()) {
+    if (!idNode.is<const char *>()) {
+      errorMessage = "\"id\" must be a string";
+      return false;
+    }
+    if (strlen(idNode.as<const char *>()) > 64) {
+      errorMessage = "\"id\" must not exceed 64 bytes";
+      return false;
+    }
   }
 
   JsonVariant wifiNode = doc["wifi"];
   if (!wifiNode.isNull()) {
-    String configSsid = wifiNode["ssid"] | "";
-    String configPassword = wifiNode["password"] | "";
-    if (configSsid.length() > 0) {
-      ssid = configSsid;
+    if (!wifiNode.is<JsonObject>()) {
+      errorMessage = "\"wifi\" must be an object";
+      return false;
     }
-    password = configPassword;
+
+    JsonVariant ssidNode = wifiNode["ssid"];
+    if (!ssidNode.isNull()) {
+      if (!ssidNode.is<const char *>()) {
+        errorMessage = "\"wifi.ssid\" must be a string";
+        return false;
+      }
+      if (strlen(ssidNode.as<const char *>()) > 32) {
+        errorMessage = "\"wifi.ssid\" must not exceed 32 bytes";
+        return false;
+      }
+    }
+
+    JsonVariant passwordNode = wifiNode["password"];
+    if (!passwordNode.isNull()) {
+      if (!passwordNode.is<const char *>()) {
+        errorMessage = "\"wifi.password\" must be a string";
+        return false;
+      }
+      if (strlen(passwordNode.as<const char *>()) > 64) {
+        errorMessage = "\"wifi.password\" must not exceed 64 bytes";
+        return false;
+      }
+    }
   }
 
+  errorMessage = "";
+  return true;
+}
+
+void applyDeviceConfig(JsonDocument &doc)
+{
+  resetDeviceConfigValues();
+
+  JsonVariant idNode = doc["id"];
+  if (!idNode.isNull()) {
+    String configId = idNode.as<String>();
+    if (configId.length() > 0) {
+      deviceId = configId;
+      clientId = configId;
+    }
+  }
+
+  JsonVariant wifiNode = doc["wifi"];
+  if (!wifiNode.isNull()) {
+    JsonVariant ssidNode = wifiNode["ssid"];
+    JsonVariant passwordNode = wifiNode["password"];
+    if (!ssidNode.isNull()) ssid = ssidNode.as<String>();
+    if (!passwordNode.isNull()) password = passwordNode.as<String>();
+  }
+}
+
+bool loadDeviceConfig(bool recoverFiles, String *errorMessage)
+{
+  if (recoverFiles) {
+    LittleFS.remove(CONFIG_TEMP_FILE);
+    if (!LittleFS.exists(CONFIG_FILE) && LittleFS.exists(CONFIG_BACKUP_FILE)) {
+      LittleFS.rename(CONFIG_BACKUP_FILE, CONFIG_FILE);
+    } else if (LittleFS.exists(CONFIG_FILE)) {
+      LittleFS.remove(CONFIG_BACKUP_FILE);
+    }
+  }
+
+  if (!LittleFS.exists(CONFIG_FILE)) {
+    resetDeviceConfigValues();
+    const String error = String(CONFIG_FILE) + " not found, using defaults";
+    Serial.println(error);
+    if (errorMessage != nullptr) *errorMessage = error;
+    return false;
+  }
+
+  File file = LittleFS.open(CONFIG_FILE, "r");
+  if (!file) {
+    const String error = "Unable to open config file";
+    Serial.println(error);
+    if (errorMessage != nullptr) *errorMessage = error;
+    return false;
+  }
+  if (file.size() > CONFIG_FILE_MAX_SIZE) {
+    file.close();
+    const String error = "Config file is too large";
+    Serial.println(error);
+    if (errorMessage != nullptr) *errorMessage = error;
+    return false;
+  }
+
+  DynamicJsonDocument doc(CONFIG_JSON_CAPACITY);
+  auto err = deserializeJson(doc, file);
+  file.close();
+  if (err) {
+    const String error = "Invalid config JSON: " + String(err.c_str());
+    Serial.println(error);
+    if (errorMessage != nullptr) *errorMessage = error;
+    return false;
+  }
+
+  String validationError;
+  if (!validateDeviceConfig(doc, validationError)) {
+    Serial.println(validationError);
+    if (errorMessage != nullptr) *errorMessage = validationError;
+    return false;
+  }
+
+  applyDeviceConfig(doc);
+  if (errorMessage != nullptr) *errorMessage = "";
   Serial.printf("Loaded config: id=%s, ssid=%s\n", deviceId.c_str(), ssid.c_str());
   return true;
 }
 
+bool stageConfigDocument(JsonDocument &doc, bool &hadPreviousConfig, String &errorMessage)
+{
+  if (measureJsonPretty(doc) + 1 > CONFIG_FILE_MAX_SIZE) {
+    errorMessage = "Formatted config JSON is too large";
+    return false;
+  }
+
+  LittleFS.remove(CONFIG_TEMP_FILE);
+  LittleFS.remove(CONFIG_BACKUP_FILE);
+
+  File file = LittleFS.open(CONFIG_TEMP_FILE, "w");
+  if (!file) {
+    errorMessage = "Unable to create temporary config file";
+    return false;
+  }
+
+  const size_t written = serializeJsonPretty(doc, file);
+  file.println();
+  file.close();
+  if (!written) {
+    LittleFS.remove(CONFIG_TEMP_FILE);
+    errorMessage = "Unable to serialize temporary config file";
+    return false;
+  }
+
+  hadPreviousConfig = LittleFS.exists(CONFIG_FILE);
+  if (hadPreviousConfig && !LittleFS.rename(CONFIG_FILE, CONFIG_BACKUP_FILE)) {
+    LittleFS.remove(CONFIG_TEMP_FILE);
+    errorMessage = "Unable to back up current config file";
+    return false;
+  }
+
+  if (!LittleFS.rename(CONFIG_TEMP_FILE, CONFIG_FILE)) {
+    if (hadPreviousConfig) LittleFS.rename(CONFIG_BACKUP_FILE, CONFIG_FILE);
+    LittleFS.remove(CONFIG_TEMP_FILE);
+    errorMessage = "Unable to replace config file";
+    return false;
+  }
+
+  errorMessage = "";
+  return true;
+}
+
+void finishStagedConfig(bool keepNewConfig, bool hadPreviousConfig)
+{
+  if (!keepNewConfig) {
+    LittleFS.remove(CONFIG_FILE);
+    if (hadPreviousConfig) LittleFS.rename(CONFIG_BACKUP_FILE, CONFIG_FILE);
+  }
+  LittleFS.remove(CONFIG_TEMP_FILE);
+  LittleFS.remove(CONFIG_BACKUP_FILE);
+}
+
 bool saveDeviceConfig()
 {
-  DynamicJsonDocument doc(512);
-  if (LittleFS.exists("/config.json")) {
-    String configText = readFile("/config.json");
-    if (configText.length() > 0) {
-      auto err = deserializeJson(doc, configText);
-      if (err) {
-        Serial.printf("Failed to parse /config.json before saving: %s\n", err.c_str());
+  DynamicJsonDocument doc(CONFIG_JSON_CAPACITY);
+  if (LittleFS.exists(CONFIG_FILE)) {
+    File file = LittleFS.open(CONFIG_FILE, "r");
+    if (file && file.size() <= CONFIG_FILE_MAX_SIZE) {
+      auto err = deserializeJson(doc, file);
+      if (err || !doc.is<JsonObject>()) {
+        Serial.printf("Failed to parse %s before saving; rebuilding config\n", CONFIG_FILE);
         doc.clear();
       }
     }
+    if (file) file.close();
   }
 
   doc["id"] = deviceId;
@@ -323,9 +488,13 @@ bool saveDeviceConfig()
   wifi["ssid"] = ssid;
   wifi["password"] = password;
 
-  String out;
-  serializeJson(doc, out);
-  writeFile("/config.json", out.c_str());
+  bool hadPreviousConfig = false;
+  String errorMessage;
+  if (!stageConfigDocument(doc, hadPreviousConfig, errorMessage)) {
+    Serial.println("Failed to save config: " + errorMessage);
+    return false;
+  }
+  finishStagedConfig(true, hadPreviousConfig);
   return true;
 }
 
@@ -498,26 +667,6 @@ String readFile(const char *path)
   return content;
 }
 
-void writeFile(const char *path, const char *content)
-{
-  Serial.printf("Writing file: %s\n", path);
-  File file = LittleFS.open(path, "w");
-  if (!file)
-  {
-    Serial.println("Failed to open file for writing");
-    return;
-  }
-  if (file.print(content))
-  {
-    Serial.println("File write success");
-  }
-  else
-  {
-    Serial.println("Write failed");
-  }
-  file.close();
-}
-
 void initWebServer()
 {
   webServer.on("/", webRoot);
@@ -529,6 +678,8 @@ void initWebServer()
   webServer.on("/click", webMockClick);
   webServer.on("/reboot", webReboot);
   webServer.on("/wifiInfo", webWifiInfo);
+  webServer.on("/configFile", HTTP_GET, webConfigFileGet);
+  webServer.on("/configFile", HTTP_POST, webConfigFileSave);
 
   webServer.on("/provision", HTTP_GET, webProvision);
   webServer.on("/scan", HTTP_GET, webScanNetworks);
@@ -624,7 +775,10 @@ void webSaveWifi()
   }
   ssid = s;
   password = p;
-  saveDeviceConfig();
+  if (!saveDeviceConfig()) {
+    webServer.send(500, "text/plain", "Failed to save WiFi settings");
+    return;
+  }
   webServer.send(200, "text/plain", "Saved, rebooting...");
   delay(500);
   ESP.restart();
@@ -713,8 +867,9 @@ void webMockClick()
 
 void webReboot()
 {
+  webServer.send(200, "application/json; charset=utf-8", "{\"ok\":true,\"restarting\":true}");
+  delay(300);
   ESP.restart();
-  webServer.send(200, "text/html; charset=utf-8", "OK");
 }
 
 void webWifiInfo()
@@ -723,4 +878,99 @@ void webWifiInfo()
   sprintf(msgBuffer, "{\"id\": \"%s\", \"ssid\": \"%s\", \"ip\": \"%s\", \"mac\": \"%s\"}",
     deviceId.c_str(), currentSsid.c_str(), WiFi.localIP().toString().c_str(), WiFi.macAddress().c_str());
   webServer.send(200, "application/json; charset=utf-8", msgBuffer);
+}
+
+void webSendJsonError(int statusCode, const String &message)
+{
+  DynamicJsonDocument doc(384);
+  doc["ok"] = false;
+  doc["error"] = message;
+  String response;
+  serializeJson(doc, response);
+  webServer.send(statusCode, "application/json; charset=utf-8", response);
+}
+
+void webConfigFileGet()
+{
+  if (!LittleFS.exists(CONFIG_FILE) && !saveDeviceConfig()) {
+    webSendJsonError(500, "Unable to create config file");
+    return;
+  }
+
+  File file = LittleFS.open(CONFIG_FILE, "r");
+  if (!file) {
+    webSendJsonError(500, "Unable to read config file");
+    return;
+  }
+  if (file.size() > CONFIG_FILE_MAX_SIZE) {
+    file.close();
+    webSendJsonError(413, "Config file is too large");
+    return;
+  }
+
+  String content = file.readString();
+  file.close();
+  webServer.sendHeader("Cache-Control", "no-store");
+  webServer.send(200, "application/json; charset=utf-8", content);
+}
+
+void webConfigFileSave()
+{
+  const String body = webServer.arg("plain");
+  if (body.length() == 0) {
+    webSendJsonError(400, "Config JSON body is empty");
+    return;
+  }
+  if (body.length() > CONFIG_FILE_MAX_SIZE) {
+    webSendJsonError(413, "Config JSON is too large");
+    return;
+  }
+
+  DynamicJsonDocument doc(CONFIG_JSON_CAPACITY);
+  const DeserializationError error = deserializeJson(doc, body);
+  if (error) {
+    webSendJsonError(400, "Invalid config JSON: " + String(error.c_str()));
+    return;
+  }
+
+  String validationError;
+  if (!validateDeviceConfig(doc, validationError)) {
+    webSendJsonError(400, validationError);
+    return;
+  }
+
+  const String oldDeviceId = deviceId;
+  const String oldSsid = ssid;
+  const String oldPassword = password;
+
+  bool hadPreviousConfig = false;
+  String stageError;
+  if (!stageConfigDocument(doc, hadPreviousConfig, stageError)) {
+    webSendJsonError(500, stageError);
+    return;
+  }
+
+  String loadError;
+  if (!loadDeviceConfig(false, &loadError)) {
+    finishStagedConfig(false, hadPreviousConfig);
+    String restoreError;
+    loadDeviceConfig(true, &restoreError);
+    webSendJsonError(500, "Saved config could not be loaded: " + loadError);
+    return;
+  }
+
+  finishStagedConfig(true, hadPreviousConfig);
+  const bool wifiRestartRequired = ssid != oldSsid || password != oldPassword;
+  const bool deviceRestartRecommended = deviceId != oldDeviceId;
+
+  DynamicJsonDocument responseDoc(384);
+  responseDoc["ok"] = true;
+  responseDoc["saved"] = true;
+  responseDoc["hotReloaded"] = true;
+  responseDoc["wifiRestartRequired"] = wifiRestartRequired;
+  responseDoc["deviceRestartRecommended"] = deviceRestartRecommended;
+  responseDoc["file"] = CONFIG_FILE;
+  String response;
+  serializeJson(responseDoc, response);
+  webServer.send(200, "application/json; charset=utf-8", response);
 }
