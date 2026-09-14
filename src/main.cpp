@@ -1,3 +1,4 @@
+#include <EasyConfigMaintenance.h>
 #include <Arduino.h>
 #include <ESP8266WiFi.h>
 #include <WiFiUdp.h>
@@ -16,6 +17,8 @@ extern "C" {
 }
 #include "Checksum.h"
 #include <stdlib.h>
+
+EasyConfigMaintenance serialConfig(Serial, LittleFS, 4096);
 
 #define PIN_LED 4     // LED指示灯
 #define PIN_BTN 0    // WAKE按钮(BOOT0)
@@ -112,6 +115,7 @@ void webSendJsonError(int statusCode, const String &message);
 
 void setup()
 {
+  Serial.setRxBufferSize(2048);
   Serial.begin(115200);
   Serial.println("Booting...");
   sysBootTime = millis();
@@ -127,9 +131,19 @@ void setup()
   ticker.attach_ms(20, btnTick);
 
   // 从文件加载配置
+  LittleFSConfig fsConfig;
+  fsConfig.setAutoFormat(false);
+  LittleFS.setConfig(fsConfig);
   bool littleFSSuccess = LittleFS.begin();
   Serial.println(littleFSSuccess ? "LittleFS init success" : "An Error has occurred while mounting LittleFS");
   loadDeviceConfig();
+  serialConfig.begin("PCIE-Switch", littleFSSuccess,
+      [](const String &content, String &error) {
+        DynamicJsonDocument doc(CONFIG_JSON_CAPACITY);
+        const auto result = deserializeJson(doc, content);
+        if (result) { error = result.c_str(); return false; }
+        return validateDeviceConfig(doc, error);
+      }, [] { ESP.restart(); });
   filesystemVersion = readFile("/filesystem-version.txt");
   Serial.printf("firmware=%s,filesystem=%s\n", firmwareVersion.c_str(), filesystemVersion.c_str());
 
@@ -165,7 +179,7 @@ void setup()
   ArduinoOTA.onStart([]() {
     String type = (ArduinoOTA.getCommand() == U_FLASH) ? "firmware" : "filesystem";
     Serial.println("OTA Start: " + type);
-    if (ArduinoOTA.getCommand() == U_FS) LittleFS.end();
+    if (ArduinoOTA.getCommand() == U_FS) { serialConfig.setMounted(false); LittleFS.end(); }
   });
   ArduinoOTA.onEnd([]() { Serial.println("\nOTA End"); });
   ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
@@ -185,6 +199,7 @@ void setup()
 
 void loop()
 {
+  serialConfig.poll();
   ArduinoOTA.handle();
   loopPrintDebugMsg();
   loopProcessEspNow();
@@ -254,6 +269,7 @@ bool connectWifi()
   const unsigned long timeout = 15000; // 15s timeout
   while (WiFi.status() != WL_CONNECTED && (millis() - start) < timeout)
   {
+  serialConfig.poll();
     digitalWrite(PIN_LED, HIGH);
     delay(200);
     digitalWrite(PIN_LED, LOW);
