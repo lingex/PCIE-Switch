@@ -1,174 +1,257 @@
 <!DOCTYPE html>
-<html>
-
+<html lang="en">
 <head>
-    <title>PCIE Remote Switch</title>
-    <meta charset='utf-8' />
-    <meta name='viewport' content='width=device-width, initial-scale=1, user-scalable=no' />
+    <title>PCIe Remote Switch</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <script src="./vue.min.js"></script>
     <script src="./axios.min.js"></script>
     <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f0f2f5; color: #333; }
-        .header { background: linear-gradient(135deg, #E64A19, #FF5722); color: #fff; padding: 16px 20px; }
-        .header .title { font-size: 1.3em; font-weight: 700; }
-        .header .subtitle { font-size: 0.8em; opacity: 0.85; margin-top: 2px; }
-        .tabs-bar { display: flex; background: #fff; border-bottom: 2px solid #eee; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-        .tabs-bar a { flex: 1; min-width: 0; text-align: center; padding: 12px 6px; font-size: 14px; color: #666; text-decoration: none; border-bottom: 3px solid transparent; white-space: nowrap; cursor: pointer; transition: all 0.2s; }
-        .tabs-bar a:hover { color: #E64A19; }
-        .tabs-bar a.active { color: #E64A19; border-bottom-color: #E64A19; font-weight: 600; }
-        .content { padding: 16px; max-width: 600px; margin: 0 auto; }
-        .card { background: #fff; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 16px; overflow: hidden; }
-        .card-header { background: #fafafa; padding: 12px 16px; font-weight: 600; font-size: 15px; border-bottom: 1px solid #eee; }
-        .card-body { padding: 16px; }
-        .info-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #f0f0f0; }
-        .info-row:last-child { border-bottom: none; }
-        .info-label { color: #888; font-size: 14px; flex-shrink: 0; margin-right: 12px; }
-        .info-value { font-size: 14px; font-weight: 500; text-align: right; word-break: break-all; }
-        .btn { display: flex; align-items: center; justify-content: center; width: 100%; padding: 14px; font-size: 16px; font-weight: 600; color: #fff; border: none; border-radius: 10px; cursor: pointer; transition: transform 0.2s, opacity 0.2s; text-align: center; }
-        .btn:disabled { opacity: 0.6; cursor: not-allowed; }
-        .btn:active:not(:disabled) { transform: scale(0.98); }
-        .btn-label { display: inline-flex; align-items: center; justify-content: center; min-width: 18ch; line-height: 20px; white-space: nowrap; }
-        .btn-power { height: 52px; padding-top: 0; padding-bottom: 0; background: linear-gradient(180deg, #4CAF50, #388E3C); }
-        .btn-power.force { background: linear-gradient(180deg, #f44336, #c62828); }
-        .btn-save { background: linear-gradient(180deg, #2196F3, #1565C0); }
-        .btn-upload { background: linear-gradient(180deg, #FF9800, #E65100); margin-top: 12px; }
-        .checkbox-row { display: flex; align-items: center; gap: 10px; padding: 14px 0; }
-        .checkbox-row input[type="checkbox"] { width: 20px; height: 20px; accent-color: #f44336; cursor: pointer; }
-        .checkbox-row label { font-size: 14px; color: #555; user-select: none; cursor: pointer; }
-        .status-badge { display: inline-block; padding: 4px 14px; border-radius: 20px; font-size: 13px; font-weight: 600; }
-        .status-on { background: #e8f5e9; color: #2e7d32; }
-        .status-off { background: #ffebee; color: #c62828; }
-        .form-group { margin-bottom: 14px; }
-        .form-group label { display: block; font-size: 13px; color: #888; margin-bottom: 4px; }
-        .form-group input { width: 100%; padding: 10px 12px; border: 1px solid #ddd; border-radius: 8px; font-size: 15px; outline: none; transition: border-color 0.2s; }
-        .form-group input:focus { border-color: #E64A19; }
-        .ssid-row { display: flex; gap: 8px; }
-        .ssid-row input { flex: 1; }
-        .btn-scan { width: auto !important; padding: 10px 16px !important; font-size: 13px !important; background: linear-gradient(180deg, #78909C, #546E7A); border-radius: 8px !important; flex-shrink: 0; }
-        .scan-list { max-height: 160px; overflow-y: auto; border: 1px solid #eee; border-radius: 8px; margin-bottom: 14px; }
-        .scan-item { padding: 8px 12px; cursor: pointer; font-size: 14px; border-bottom: 1px solid #f0f0f0; display: flex; justify-content: space-between; }
-        .scan-item:last-child { border-bottom: none; }
-        .scan-item:active { background: #e3f2fd; }
-        .file-upload { border: 2px dashed #ddd; border-radius: 10px; padding: 20px; text-align: center; cursor: pointer; margin-bottom: 4px; transition: border-color 0.2s; }
-        .file-upload:active { border-color: #E64A19; }
-        .file-upload input { display: none; }
-        .file-upload .label { color: #888; font-size: 14px; }
-        .file-upload .filename { color: #333; font-weight: 500; margin-top: 4px; font-size: 13px; }
-        .progress-bar { width: 100%; height: 6px; background: #eee; border-radius: 3px; margin-top: 10px; overflow: hidden; }
-        .progress-bar .fill { height: 100%; background: linear-gradient(90deg, #4CAF50, #81C784); transition: width 0.3s; }
-        .msg { padding: 10px 14px; border-radius: 8px; font-size: 14px; margin-bottom: 12px; }
-        .msg-success { background: #e8f5e9; color: #2e7d32; }
-        .msg-error { background: #ffebee; color: #c62828; }
-        .msg-info { background: #e3f2fd; color: #1565c0; }
-        .power-section { text-align: center; padding: 10px 0; }
-        .config-help { color: #777; font-size: 13px; line-height: 1.5; margin-bottom: 12px; }
-        .config-editor { width: 100%; min-height: 300px; resize: vertical; padding: 12px; border: 1px solid #ddd; border-radius: 8px; background: #fafafa; color: #333; font: 13px/1.5 Consolas, Monaco, monospace; outline: none; tab-size: 2; }
-        .config-editor:focus { border-color: #E64A19; background: #fff; }
-        .config-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
-        .config-actions .btn { padding: 11px 8px; font-size: 14px; }
-        .btn-check { background: linear-gradient(180deg, #78909C, #546E7A); }
-        .btn-reload { background: linear-gradient(180deg, #26A69A, #00796B); }
-        .btn-restart { background: linear-gradient(180deg, #EF5350, #C62828); }
-        @media (max-width: 420px) { .config-actions { grid-template-columns: 1fr; } }
+        * { box-sizing:border-box }
+        :root { --blue:#245ce4; --muted:#596981; --line:#dfe5ef; --ink:#142440 }
+        body { margin:0; background:#f5f7fb; color:var(--ink); font:15px/1.5 "Segoe UI",system-ui,sans-serif }
+        [v-cloak] { display:none }
+        button,input,textarea { font:inherit; color:inherit }
+        button { cursor:pointer; border:0; padding:0; background:none }
+        button:disabled { opacity:.55; cursor:default }
+        :focus-visible { outline:3px solid #73a4ff; outline-offset:2px }
+        .wrap { width:min(100% - 48px,1000px); margin:auto }
+        header { background:white; border-bottom:1px solid var(--line) }
+        .bar,.row,.btn,nav,nav button,.badge,.brand,.actions,.metric,.link { display:flex; align-items:center; gap:9px }
+        .row,.bar { justify-content:space-between }
+        .bar { min-height:78px }
+        .icon { width:20px; height:20px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round }
+        .brand { font-size:21px; font-weight:700; letter-spacing:-.7px; gap:12px }
+        .logo { width:39px; height:39px; padding:7px; background:var(--blue); color:white; border-radius:12px }
+        .connection { font-size:14px; display:flex; align-items:center; gap:10px; color:var(--muted) }
+        .dot { width:8px; height:8px; border-radius:50%; background:currentColor; box-shadow:0 0 0 4px #8899aa1a }
+        .online { color:#0aa575; box-shadow:0 0 0 4px #e2f8ef }
+        .ip { padding-left:14px; border-left:1px solid var(--line); margin-left:4px; font-variant-numeric:tabular-nums }
+        nav { gap:30px; margin:16px 0 26px; border-bottom:1px solid var(--line) }
+        nav button { padding:16px 6px; color:var(--muted); font-weight:600; border-bottom:3px solid transparent; margin-bottom:-1px }
+        nav button.active { border-color:currentColor }
+        nav button:hover,nav button.active,.link { color:var(--blue) }
+        main { padding-bottom:40px }
+        .card,.hero { border:1px solid var(--line); border-radius:20px; background:white; box-shadow:0 3px 8px #20376404; overflow:hidden; margin-bottom:22px; min-width:0 }
+        .hero { position:relative; background:linear-gradient(110deg,#f2f7ff 15%,#e5efff 65%,#d3e5ff); border-color:#cfdef9 }
+        .control { position:relative; padding:44px; width:65% }
+        .scene { position:absolute; height:100%; width:51%; right:0; top:0; pointer-events:none; color:#7894bb }
+        .scene.on-air { color:#afffeb }
+        .on-air .led { filter:drop-shadow(0 0 2px #29ffc6) drop-shadow(0 0 5px #06d9df) }
+        .on-air .fan-ring { stroke:#ff82ed; filter:drop-shadow(0 0 2px #ff00ab) drop-shadow(0 0 4px #cf00ff) }
+        .eyebrow { display:flex; align-items:center; gap:8px; font-weight:600; color:#415e90 }
+        h1 { margin:9px 0 14px; font-size:clamp(32px,4vw,46px); line-height:1.16; letter-spacing:-.045em; overflow-wrap:anywhere }
+        .badge { width:fit-content; border-radius:30px; background:#e0e6f1; color:#435370; font-weight:600; padding:5px 13px; font-size:14px }
+        .on { background:#cef5e6; color:#087451 }
+        .actions { margin-top:34px; gap:22px }
+        .btn { justify-content:center; width:100%; padding:12px 16px; background:var(--blue); color:white; font-weight:600; border-radius:11px; min-height:46px; transition:filter .18s }
+        .btn:hover:enabled { filter:brightness(.92) }
+        .primary { width:auto; padding:15px 23px; box-shadow:0 4px 10px #225ce42b }
+        .link { font-size:14px; font-weight:600; min-height:42px; gap:7px }
+        .link:hover:enabled { text-decoration:underline }
+        .danger { color:#a13643 }
+        .link .icon { width:17px }
+        .card-header { display:flex; align-items:center; justify-content:space-between; padding:21px 26px; font-weight:650; font-size:18px; letter-spacing:-.35px; border-bottom:1px solid #edf0f6 }
+        .card-body { padding:22px 26px }
+        .stats .card-header { padding-block:12px }
+        .metrics { display:grid; grid-template-columns:1.25fr 1fr 1fr 1fr; padding:30px 0 }
+        .metric { padding:0 22px; gap:12px; border-left:1px solid var(--line) }
+        .metric:first-child { border:0 }
+        .metric .icon { padding:11px; width:44px; height:44px; border-radius:14px; background:#ebf1ff; color:var(--blue) }
+        .metric:nth-child(2) .icon { background:#e2f8f4; color:#008571 }
+        .metric:nth-child(3) .icon { background:#fff2de; color:#b66a00 }
+        .metric:last-child .icon { background:#f1ebff; color:#7750c4 }
+        .metric strong { display:block; font-size:18px; letter-spacing:-.4px; font-variant-numeric:tabular-nums }
+        .metric span,.info-label,.label,.config-help { color:var(--muted); font-size:14px }
+        .debug { padding:15px 26px; border-top:1px solid #edf0f6; color:var(--muted); overflow-wrap:anywhere }
+        .split { display:grid; grid-template-columns:1fr 1fr; gap:0 22px; align-items:start }
+        .wide { grid-column:1/-1 }
+        .info-row,.scan-item { display:flex; justify-content:space-between; gap:16px; padding:13px 0; border-bottom:1px solid #edf0f6 }
+        .info-row:last-child,.scan-item:last-child { border:0 }
+        .info-label { flex:none }
+        .info-value { font-weight:500; text-align:right; overflow-wrap:anywhere }
+        .form-group,.config-help,.msg { margin-bottom:16px }
+        label { display:block; margin-bottom:6px; font-weight:600; font-size:14px }
+        input,textarea,.scan-list,.file-upload { border:1px solid #ced8e8; padding:11px 14px; border-radius:10px; min-width:0; width:100% }
+        .ssid-row { display:flex; gap:8px }
+        .btn-scan { width:auto }
+        .btn-check,.btn-reload,.btn-scan { color:#234eb2; background:#edf3ff }
+        .btn-restart { color:#a12e42; background:#fff0f1 }
+        .scan-list { max-height:200px; overflow:auto; padding:0; margin-bottom:16px }
+        .scan-item { width:100%; padding:12px; overflow-wrap:anywhere; text-align:left }
+        .scan-item:hover { background:#edf3ff }
+        .scan-item span:last-child { flex:none }
+        .config-editor { background:#f8faff; font:14px/1.6 Consolas,monospace; min-height:290px; resize:vertical }
+        .config-actions { display:grid; grid-template-columns:repeat(4,1fr); gap:10px }
+        .msg { border-radius:10px; padding:11px; background:#edf3ff; overflow-wrap:anywhere; font-size:14px }
+        .msg-success { background:#e9faf2; color:#087451 }
+        .msg-error { background:#fff0f1; color:#a12e42 }
+        .control .msg { margin:14px 0 0 }
+        .file-upload { position:relative; text-align:center; border-style:dashed; background:#f8faff; padding:24px; overflow-wrap:anywhere; margin:16px 0 }
+        .file-upload input { position:absolute; inset:0; height:100%; opacity:0; cursor:pointer }
+        .file-upload:focus-within,.file-upload:hover { border-color:var(--blue) }
+        .progress-bar { background:#edf3ff; margin-top:12px }
+        .fill { height:6px; background:var(--blue) }
+        @media(max-width:950px) {
+            .metrics { grid-template-columns:1fr 1fr; row-gap:24px }
+            .metric:nth-child(3) { border:0 }
+            .control { padding:32px }
+            .config-actions { grid-template-columns:1fr 1fr }
+        }
+        @media(max-width:760px) {
+            .split { display:block }
+            .wrap { width:calc(100% - 32px) }
+            .bar { min-height:68px }
+            .brand { font-size:18px; gap:8px }
+            .logo { width:34px; height:34px }
+            .connection { font-size:12px }
+            .ip { display:none }
+            nav { justify-content:space-between; margin:6px 0 18px; gap:0 }
+            nav button { font-size:13px; padding:12px 3px; flex-direction:column; gap:4px }
+            .control { padding:24px 20px 16px; width:100% }
+            h1 { width:65%; font-size:clamp(22px,5.6vw,32px) }
+            .scene { width:47%; height:164px; top:6px; right:-5% }
+            .actions { flex-direction:column; gap:5px; margin-top:30px }
+            .primary { width:100% }
+            .card-header,.card-body,.debug { padding:16px }
+            .card,.hero { margin-bottom:16px; border-radius:16px }
+            .metric { flex-direction:column; align-items:start; padding:0 16px; gap:6px }
+            .metric strong { font-size:16px }
+            .metric .icon { width:36px; height:36px; padding:8px }
+            .metrics { padding:20px 0 }
+            .config-actions .btn { padding:10px 4px; font-size:14px }
+            input,textarea.config-editor { font-size:16px }
+        }
+        @media(max-width:400px) {
+            .brand { font-size:16px }
+            .metric { padding:0 10px }
+            .metric strong { font-size:14px }
+            .connection { gap:6px }
+            .config-actions { grid-template-columns:1fr }
+        }
     </style>
 </head>
-
 <body>
-    <div id="app">
-        <div class="header">
-            <div class="title">PCIE Remote Switch</div>
-            <div class="subtitle">{{ status.ip || '...' }}</div>
-        </div>
-        <div class="tabs-bar">
-            <a v-for="(item, index) in tabs" @click="changeTab(index)"
-                :class="{'active': tabIndex == index}">{{item}}</a>
-        </div>
-        <div class="content">
-            <!-- Power Tab -->
-            <div v-show="tabIndex == 0">
-                <div class="card">
-                    <div class="card-header">Remote Power Control</div>
-                    <div class="card-body">
-                        <div class="info-row">
-                            <span class="info-label">Target</span>
-                            <span class="info-value">{{ status.clientId || '—' }}</span>
+    <div id="app" v-cloak>
+        <header>
+            <div class="wrap bar">
+                <div class="brand"><icon class="logo" name="chip"></icon>PCIe Remote Switch</div>
+                <div class="connection" role="status">
+                    <span class="dot" :class="{ online: connected }"></span>
+                    {{ connected === null ? 'Connecting' : connected ? 'Connected' : 'Offline' }}
+                    <span class="ip" v-if="status.ip">{{ status.ip }}</span>
+                </div>
+            </div>
+        </header>
+        <main class="wrap">
+            <nav aria-label="Device">
+                <button v-for="(item,i) in tabs" :key="item" @click="changeTab(i)"
+                    :class="{active:tabIndex === i}" :aria-current="tabIndex === i ? 'page' : null">
+                    <icon :name="item"></icon>{{ item }}
+                </button>
+            </nav>
+            <section v-show="tabIndex === 0">
+                <div class="hero">
+                    <svg class="scene" viewBox="0 0 480 320" aria-hidden="true" :class="{'on-air': poweredOn}">
+                        <defs>
+                            <linearGradient id="side" x2="1" y2="1">
+                                <stop stop-color="#618be0"/><stop offset="1" stop-color="#193875"/>
+                            </linearGradient>
+                            <linearGradient id="front" x2=".2" y2="1">
+                                <stop stop-color="#34599d"/><stop offset="1" stop-color="#102750"/>
+                            </linearGradient>
+                            <linearGradient id="top" x2="1" y2=".4">
+                                <stop stop-color="#ceeaff"/><stop offset="1" stop-color="#83aefc"/>
+                            </linearGradient>
+                            <pattern id="mesh" width="6" height="6" patternUnits="userSpaceOnUse">
+                                <circle cx="3" cy="3" r="1.45" fill="#0c2452"/>
+                            </pattern>
+                            <radialGradient id="shadow">
+                                <stop stop-color="#173470" stop-opacity=".42"/>
+                                <stop offset="1" stop-color="#325aa4" stop-opacity="0"/>
+                            </radialGradient>
+                            <linearGradient id="glass" x2="1" y2=".7">
+                                <stop stop-color="#91c8ff" stop-opacity=".24"/>
+                                <stop offset=".48" stop-color="#abdfff" stop-opacity=".1"/>
+                                <stop offset=".49" stop-color="#abdfff" stop-opacity="0"/>
+                                <stop offset="1" stop-color="#5897ff" stop-opacity=".1"/>
+                            </linearGradient>
+                            <g id="fan">
+                                <circle r="32" fill="#172f64"/>
+                                <circle r="28" fill="none" stroke="#4b84ea" stroke-width="2"/>
+                                <path v-for="n in 8" :key="n" :transform="'rotate('+n*45+')'" d="M0 0Q-16 -13 -5 -25Q2 -27 9 -23Q-2 -17 0 0" fill="#517cc7"/>
+                                <circle r="10" fill="#102953"/>
+                            </g>
+                        </defs>
+                        <ellipse cx="265" cy="262" rx="158" ry="47" fill="url(#shadow)" transform="rotate(6 265 262)"/>
+                        <g transform="translate(156 82) skewY(24)">
+                            <rect x="14" y="143" width="112" height="13" rx="4" fill="#152f61"/>
+                            <rect width="140" height="150" rx="4" fill="url(#side)"/>
+                            <rect x="9" y="10" width="122" height="126" rx="6" fill="#193972" stroke="#8ab6ff"/>
+                            <rect x="19" y="22" width="101" height="64" rx="3" fill="#132d5d"/>
+                            <path d="M88 28V79M99 28V79M110 28V79" stroke="#375899" stroke-width="9"/>
+                            <path class="led" d="M88 33V74M99 33V74M110 33V74" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+                            <g transform="translate(52 54) scale(.82)">
+                                <use href="#fan"/>
+                                <circle class="fan-ring" r="32" fill="none" stroke="#81beff" stroke-width="3"/>
+                            </g>
+                            <circle class="led" cx="52" cy="54" r="6" fill="currentColor"/>
+                            <rect x="19" y="89" width="101" height="16" rx="3" fill="#19315f" stroke="#608ad6"/>
+                            <path d="M85 101L91 93M94 101L100 93M103 101L109 93" stroke="#5279c2" stroke-width="4"/>
+                            <path class="led" d="M25 96H78" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>
+                            <rect x="18" y="111" width="104" height="17" rx="3" fill="url(#mesh)"/>
+                            <rect x="9" y="10" width="122" height="126" rx="6" fill="url(#glass)"/>
+                            <path d="M16 17h.1M124 17h.1M16 129h.1M124 129h.1" stroke="#8bafe2" stroke-width="3" stroke-linecap="round"/>
+                        </g>
+                        <g transform="translate(296 144) skewY(-24)">
+                            <rect x="9" y="142" width="70" height="14" rx="4" fill="#0a1b42"/>
+                            <rect width="92" height="150" rx="4" fill="url(#front)"/>
+                            <rect x="10" y="46" width="72" height="95" rx="4" fill="url(#mesh)"/>
+                            <path d="M14 18H32M14 28H32" stroke="#102751" stroke-width="5"/>
+                            <g class="led" stroke="currentColor" stroke-linecap="round">
+                                <path d="M62 16a8.5 8.5 0 1 0 10 0M67 13V22" fill="none" stroke-width="2.5"/>
+                                <path d="M46 70V113" stroke-width="4"/>
+                            </g>
+                        </g>
+                        <path d="M156 83 248 42 388 104 296 145Z" fill="url(#top)" stroke="#bcdcff" stroke-linejoin="round"/>
+                        <path v-for="n in 9" :key="'vent'+n" :transform="'translate('+n*8+' '+n*3.55+')'" d="M205 77 259 53" stroke="#517ccd" stroke-width="3" stroke-linecap="round"/>
+                    </svg>
+                    <div class="control">
+                        <div class="eyebrow"><icon name="pc"></icon>Target PC</div>
+                        <h1>{{ status.clientId || '—' }}</h1>
+                        <div class="badge" :class="{on: poweredOn}" role="status">
+                            <span class="dot"></span>{{ !connected ? 'Power unknown' : status.powerState === 'ON' ? 'Powered on' : 'Powered off' }}
                         </div>
-                        <div class="info-row">
-                            <span class="info-label">State</span>
-                            <span class="info-value">
-                                <span class="status-badge"
-                                    :class="status.powerState === 'ON' ? 'status-on' : 'status-off'">
-                                    {{ status.powerState || '--' }}
-                                </span>
-                            </span>
-                        </div>
-                        <div class="checkbox-row">
-                            <input type="checkbox" id="forceShutdown" v-model="forceShutdown">
-                            <label for="forceShutdown">Force shutdown (hold power button 10s)</label>
-                        </div>
-                        <div class="power-section">
-                            <button class="btn btn-power" :class="{'force': forceShutdown}" @click="pressPower"
-                                :disabled="buttonDisabled">
-                                <span v-if="buttonDisabled" class="btn-label">{{ forceShutdown ? 'Holding... (10s)' : 'Pressing...'
-                                    }}</span>
-                                <span v-else class="btn-label">{{ forceShutdown ? '⚠ Force Shutdown' : 'Press Power Button' }}</span>
+                        <div class="actions">
+                            <button class="btn primary" @click="pressPower(false)" :disabled="!connected || buttonDisabled">
+                                <icon name="power"></icon>{{ buttonDisabled && !forceShutdown ? 'Pressing…' : 'Press power button' }}
+                            </button>
+                            <button class="link danger" @click="pressPower(true)" :disabled="!connected || buttonDisabled || status.powerState !== 'ON'">
+                                <icon name="warning"></icon>{{ forceShutdown ? 'Holding…' : 'Force shutdown' }}
                             </button>
                         </div>
+                        <div v-if="powerError" role="alert" class="msg msg-error">{{ powerError }}</div>
                     </div>
                 </div>
-            </div>
-
-            <!-- Status Tab -->
-            <div v-show="tabIndex == 1">
-                <div class="card">
-                    <div class="card-header">Device Status</div>
-                    <div class="card-body">
-                        <div class="info-row">
-                            <span class="info-label">Target</span>
-                            <span class="info-value">{{ status.clientId }}</span>
-                        </div>
-                        <div class="info-row">
-                            <span class="info-label">State</span>
-                            <span class="info-value">
-                                <span class="status-badge"
-                                    :class="status.powerState === 'ON' ? 'status-on' : 'status-off'">
-                                    {{ status.powerState }}
-                                </span>
-                            </span>
-                        </div>
-                        <div class="info-row">
-                            <span class="info-label">Free Heap</span>
-                            <span class="info-value">{{ status.freeHeap }}</span>
-                        </div>
-                        <div class="info-row">
-                            <span class="info-label">WiFi Signal</span>
-                            <span class="info-value">{{ status.rssi }}</span>
-                        </div>
-                        <div class="info-row">
-                            <span class="info-label">IP Address</span>
-                            <span class="info-value">{{ status.ip }}</span>
-                        </div>
-                        <div class="info-row">
-                            <span class="info-label">WiFi Channel</span>
-                            <span class="info-value">{{ status.channel }}</span>
-                        </div>
-                        <div class="info-row">
-                            <span class="info-label">Up Time</span>
-                            <span class="info-value">{{ fmtUpTime() }}</span>
-                        </div>
-                        <div class="info-row">
-                            <span class="info-label">Debug Msg</span>
-                            <span class="info-value" style="word-break:break-all;">{{ status.debugMsg === null ? 'null' : status.debugMsg }}</span>
+                <div class="card stats">
+                    <div class="card-header">Switch status
+                        <button class="link" @click="getStatus" :disabled="refreshing || buttonDisabled">
+                            <icon name="refresh"></icon>{{ refreshing ? 'Refreshing…' : 'Refresh' }}
+                        </button>
+                    </div>
+                    <div class="metrics">
+                        <div v-for="item in metrics" :key="item[0]" class="metric">
+                            <icon :name="item[0]"></icon>
+                            <div><span>{{ item[1] }}</span><strong>{{ connected ? item[2] || '—' : '—' }}</strong></div>
                         </div>
                     </div>
+                    <div class="debug" v-if="connected && status.debugMsg">{{ status.debugMsg }}</div>
                 </div>
-            </div>
-
-            <!-- WiFi Tab -->
-            <div v-show="tabIndex == 2">
+            </section>
+            <!-- Wi-Fi Tab -->
+            <div class="split" v-show="tabIndex == 1">
                 <div class="card">
-                    <div class="card-header">Current WiFi</div>
+                    <div class="card-header">Current Wi-Fi</div>
                     <div class="card-body">
                         <div class="info-row">
                             <span class="info-label">SSID</span>
@@ -185,27 +268,27 @@
                     </div>
                 </div>
                 <div class="card">
-                    <div class="card-header">Edit WiFi</div>
+                    <div class="card-header">Network settings</div>
                     <div class="card-body">
                         <div class="form-group">
-                            <label>SSID</label>
+                            <label for="ssid">SSID</label>
                             <div class="ssid-row">
-                                <input v-model="wifiEdit.ssid" placeholder="Enter WiFi SSID">
+                                <input id="ssid" v-model="wifiEdit.ssid" placeholder="Enter Wi-Fi SSID">
                                 <button class="btn btn-scan" @click="scanWifi" :disabled="scanning">
                                     {{ scanning ? '...' : 'Scan' }}
                                 </button>
                             </div>
                         </div>
                         <div v-if="scanResults.length" class="scan-list">
-                            <div v-for="net in scanResults" class="scan-item"
-                                @click="wifiEdit.ssid = net.ssid">
+                            <button v-for="net in scanResults" class="scan-item"
+                                @click="wifiEdit.ssid = net.ssid; scanResults = []">
                                 <span>{{ net.ssid }}</span>
-                                <span style="color:#999;font-size:12px;">{{ net.rssi }}dBm</span>
-                            </div>
+                                <span class="label">{{ net.rssi }}dBm</span>
+                            </button>
                         </div>
                         <div class="form-group">
-                            <label>Password</label>
-                            <input v-model="wifiEdit.password" type="password" placeholder="Enter WiFi Password">
+                            <label for="pass">Password</label>
+                            <input id="pass" v-model="wifiEdit.password" type="password" placeholder="Enter Wi-Fi Password">
                         </div>
                         <div :class="['msg', 'msg-' + wifiMsg.type]" v-if="wifiMsg.text">{{ wifiMsg.text }}</div>
                         <button class="btn btn-save" @click="saveWifi" :disabled="wifiSaving">
@@ -216,14 +299,14 @@
             </div>
 
             <!-- Advance Tab -->
-            <div v-show="tabIndex == 3">
-                <div class="card">
+            <div class="split" v-show="tabIndex == 2">
+                <div class="card wide">
                     <div class="card-header">Configuration File</div>
                     <div class="card-body">
                         <div class="config-help">
-                            Directly edit /config.json. JSON is checked in the browser and again on the device before an atomic save and hot-load.
+                            Edit config.json and apply changes without restarting.
                         </div>
-                        <textarea class="config-editor" v-model="configText" @input="scheduleConfigValidation"
+                        <textarea class="config-editor" :disabled="configSaving || configReloading" v-model="configText" @input="scheduleConfigValidation"
                             aria-label="config.json editor" spellcheck="false"
                             placeholder="Loading config.json..."></textarea>
                         <div :class="['msg', 'msg-' + configMsg.type]" v-if="configMsg.text"
@@ -255,8 +338,8 @@
                             <span class="info-label">Current Version</span>
                             <span class="info-value">{{ versionInfo.firmware }}</span>
                         </div>
-                        <div class="file-upload" @click="$refs.fwFile.click()">
-                            <input type="file" ref="fwFile" accept=".bin,.bin.gz" @change="fileChange('firmware', $event)">
+                        <div class="file-upload">
+                            <input type="file" :disabled="!!uploading" accept=".bin,.bin.gz" @change="fileChange('firmware', $event)">
                             <div class="label">{{ firmwareFileName || 'Click to select firmware (.bin)' }}</div>
                         </div>
                         <button class="btn btn-upload" @click="submitUpdate('firmware')"
@@ -275,8 +358,8 @@
                             <span class="info-label">Current Version</span>
                             <span class="info-value">{{ versionInfo.filesystem }}</span>
                         </div>
-                        <div class="file-upload" @click="$refs.fsFile.click()">
-                            <input type="file" ref="fsFile" accept=".bin,.bin.gz" @change="fileChange('filesystem', $event)">
+                        <div class="file-upload">
+                            <input type="file" :disabled="!!uploading" accept=".bin,.bin.gz" @change="fileChange('filesystem', $event)">
                             <div class="label">{{ filesystemFileName || 'Click to select filesystem (.bin)' }}</div>
                         </div>
                         <button class="btn btn-upload" @click="submitUpdate('filesystem')"
@@ -291,7 +374,7 @@
             </div>
 
             <!-- About Tab -->
-            <div v-show="tabIndex == 4">
+            <div class="split" v-show="tabIndex == 3">
                 <div class="card">
                     <div class="card-header">Firmware Info</div>
                     <div class="card-body">
@@ -351,11 +434,30 @@
                     </div>
                 </div>
             </div>
-        </div>
+        </main>
     </div>
 
     <script>
-        var ACTIVE_TAB_KEY = 'pcie-switch-active-tab';
+        var icons = {
+            chip: 'M5 5H19V19H5ZM9 9H15V15H9ZM9 2V5M15 2V5M9 19V22M15 19V22M2 9H5M2 15H5M19 9H22M19 15H22',
+            Overview: 'M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z',
+            'Wi-Fi': 'M2 8Q12 0 22 8M5 12Q12 6 19 12M8 16Q12 12 16 16M12 19V20',
+            Advanced: 'M3 7H7M12 7H21M3 17H12M17 17H21M7 7a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0M12 17a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0',
+            About: 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 11V16M12 8V7.8',
+            power: 'M12 2V12M6 5.5a9 9 0 1 0 12 0',
+            pc: 'M2 4H22V17H2ZM12 17V21M7 21H17',
+            warning: 'M12 3L23 21H1ZM12 10V14M12 17V17.2',
+            refresh: 'M20 4V10H14M4 20V14H10M20 10A8.2 8.2 0 0 0 5 8M4 14A8.2 8.2 0 0 0 19 16',
+            clock: 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 7V12L16 14',
+            channel: 'M4 20V17M9 20V13M14 20V9M19 20V4'
+        };
+        Vue.component('icon', {
+            props: ['name'],
+            data: function () { return { paths: icons }; },
+            template: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="paths[name]"/></svg>'
+        });
+
+        var ACTIVE_TAB_KEY = 'pcie-dashboard-tab';
 
         function getSavedTabIndex(tabCount) {
             try {
@@ -370,9 +472,12 @@
         var app = new Vue({
             el: "#app",
             data: {
-                tabs: ["Power", "Status", "WiFi", "Advance", "About"],
+                tabs: ["Overview", "Wi-Fi", "Advanced", "About"],
                 tabIndex: 0,
-                status: { debugMsg: null },
+                status: {},
+                connected: null,
+                refreshing: false,
+                powerError: '',
                 deviceInfo: {},
                 versionInfo: {},
                 wifiInfo: {},
@@ -397,6 +502,19 @@
                 configValidationTimer: null,
                 configMsg: { type: '', text: '' },
             },
+            computed: {
+                poweredOn: function () {
+                    return this.connected && this.status.powerState === 'ON';
+                },
+                metrics: function () {
+                    return [
+                        ['clock', 'Uptime', this.fmtUpTime()],
+                        ['Wi-Fi', 'Wi-Fi signal', this.status.rssi],
+                        ['channel', 'Channel', this.status.channel],
+                        ['chip', 'Free heap', this.status.freeHeap]
+                    ];
+                }
+            },
             methods: {
                 changeTab: function (index) {
                     this.tabIndex = index;
@@ -406,9 +524,9 @@
                         // Tab switching should still work when storage is unavailable.
                     }
                     var name = this.tabs[index];
-                    if (name === 'Status' || name === 'Power') this.getStatus();
-                    else if (name === 'WiFi') this.getWifiInfo();
-                    else if (name === 'Advance') {
+                    this.getStatus();
+                    if (name === 'Wi-Fi') this.getWifiInfo();
+                    else if (name === 'Advanced') {
                         this.getVersionInfo();
                         if (!this.configLoaded && !this.configReloading) this.loadConfigFile(false);
                     }
@@ -425,7 +543,16 @@
                     return d + 'd ' + h + ':' + m + ':' + s;
                 },
                 getStatus: function () {
-                    axios.get("/status").then(function (r) { app.status = r.data; });
+                    if (this.refreshing || this.buttonDisabled || this.uploading || this.scanning) return;
+                    this.refreshing = true;
+                    axios.get("/status", { timeout: 5000 }).then(function (r) {
+                        app.connected = !!r.data && ['ON', 'OFF'].includes(r.data.powerState);
+                        if (app.connected) app.status = r.data;
+                        app.refreshing = false;
+                    }, function () {
+                        app.connected = false;
+                        app.refreshing = false;
+                    });
                 },
                 getDeviceInfo: function () {
                     axios.get("/deviceInfo").then(function (r) { app.deviceInfo = r.data; });
@@ -436,26 +563,35 @@
                 getWifiInfo: function () {
                     axios.get("/wifiInfo").then(function (r) { app.wifiInfo = r.data; });
                 },
-                pressPower: function () {
-                    if (this.buttonDisabled) return;
-                    if (this.forceShutdown && !confirm('Force shutdown will hold the power button for 10 seconds. Continue?')) return;
+                pressPower: function (force) {
+                    if (this.buttonDisabled || !this.connected) return;
+                    if (force && !confirm('Hold the power button for 10 seconds? Unsaved work may be lost.')) return;
+                    this.powerError = '';
+                    this.forceShutdown = force;
                     this.buttonDisabled = true;
-                    var duration = this.forceShutdown ? 10000 : 500;
-                    axios.get("/click?duration=" + duration).then(function () {
+                    var duration = force ? 10000 : 500;
+                    function finish() {
+                        app.forceShutdown = false;
                         app.buttonDisabled = false;
-                        setTimeout(function () { app.getStatus(); }, 1000);
+                        app.getStatus();
+                    }
+                    axios.get("/click?duration=" + duration, { timeout: 15000 }).then(function () {
+                        setTimeout(finish, duration + 500);
                     }, function () {
-                        alert("Failed to send command");
-                        app.buttonDisabled = false;
+                        app.powerError = 'No confirmation received. Check the PC before retrying.';
+                        setTimeout(finish, duration);
                     });
                 },
                 scanWifi: function () {
                     this.scanning = true;
+                    this.wifiMsg = {};
                     this.scanResults = [];
                     axios.get("/scan").then(function (r) {
                         app.scanResults = r.data;
+                        if (!r.data.length) app.wifiMsg = { type: 'info', text: 'No networks found.' };
                         app.scanning = false;
                     }, function () {
+                        app.wifiMsg = { type: 'error', text: 'Scan failed. Try again.' };
                         app.scanning = false;
                     });
                 },
@@ -630,6 +766,12 @@
             }
         });
         app.changeTab(getSavedTabIndex(app.tabs.length));
+        setInterval(function () {
+            if (!document.hidden) app.getStatus();
+        }, 10000);
+        document.addEventListener('visibilitychange', function () {
+            if (!document.hidden) app.getStatus();
+        });
     </script>
 </body>
 
