@@ -1,0 +1,8 @@
+{
+  "name": "EasyWiFi",
+  "version": "1.0.0",
+  "description": "Non-blocking WiFi recovery and temporary provisioning AP for Arduino",
+  "frameworks": "arduino",
+  "platforms": ["espressif8266", "espressif32"],
+  "headers": "EasyWiFi.h"
+}

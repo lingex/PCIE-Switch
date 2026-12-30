@@ -5,7 +5,7 @@ PCIE-Switch is an ESP8266-based remote PC power controller built with PlatformIO
 ## Features
 
 - Remote power button control through HTTP endpoints and web UI
-- Wi-Fi provisioning mode when no valid Wi-Fi config is available
+- Background Wi-Fi recovery and temporary setup AP via [EasyWiFi](lib/EasyWiFi/README.md)
 - Device configuration stored in LittleFS
 - Advance page with browser/device-side JSON validation and atomic `/config.json` editing
 - OTA firmware update support
@@ -45,6 +45,16 @@ The backing endpoints are:
 - `GET /configFile`: read `/config.json`
 - `POST /configFile`: validate, save, and hot-load the JSON request body
 - `POST /reboot`: restart the device
+
+## Wi-Fi recovery
+
+With a saved SSID the controller connects immediately and retries every 30 seconds, allowing 15 seconds per attempt. After 3 minutes offline it also starts the setup AP. A dropped connection follows the same policy. Local button and serial maintenance processing continue during retries.
+
+Without an SSID the setup AP starts immediately and stays available. Connect to `<device-id>-Setup-XX:XX` and open `http://192.168.4.1/`. The AP is open by default. Anyone in range can submit new Wi-Fi settings. Only provisioning routes are available through the AP. To set a per-device password, call `wifi.setAP(name, password)` before `wifi.begin()` in the firmware.
+
+After the station obtains an IPv4 address, the controller closes the AP and starts its normal Web UI, mDNS and OTA services. With a saved SSID, one hour of inactivity in offline provisioning mode triggers a restart. Opening the setup page, scanning networks, editing the form or submitting settings resets this timer.
+
+The project includes a local copy of EasyWiFi under `lib/EasyWiFi/`. Firmware updates to this logic do not require a filesystem upload.
 
 ## ESP-NOW Commands
 

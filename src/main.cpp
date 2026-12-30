@@ -1,4 +1,5 @@
 #include <EasyConfigMaintenance.h>
+#include <EasyWiFi.h>
 #include <Arduino.h>
 #include <ESP8266WiFi.h>
 #include <WiFiUdp.h>
@@ -10,7 +11,6 @@
 #include <LittleFS.h>
 #include <ESP8266WebServer.h>
 #include <ESP8266HTTPUpdateServer.h>
-#include <ESP8266mDNS.h>
 #include <ArduinoOTA.h>
 extern "C" {
 #include <espnow.h>
@@ -46,7 +46,7 @@ String ssid = "";
 String password = "";
 String deviceId = dev_name;
 long timeRssi;
-bool provisioningMode = false;
+EasyWiFi wifi;
 
 // wifi连接
 WiFiClient client;
@@ -73,7 +73,6 @@ String powerState = "OFF";
 // put function declarations here:
 void btnTick();
 void onTestBtnClick();
-bool connectWifi();
 
 void loopPrintDebugMsg();
 void loopTestButton();
@@ -147,32 +146,7 @@ void setup()
   filesystemVersion = readFile("/filesystem-version.txt");
   Serial.printf("firmware=%s,filesystem=%s\n", firmwareVersion.c_str(), filesystemVersion.c_str());
 
-  // 初始化WebServer（路由会根据运行模式返回不同页面）
   initWebServer();
-
-  // 尝试从文件读取已保存的 WiFi 配置并连接
-  // 如果没有配置或连接失败，则进入配网 (provisioning) 模式
-  if (!connectWifi()) {
-    Serial.println("Entering provisioning (AP) mode");
-    provisioningMode = true;
-    // 启动AP以便用户连接并访问配网页面
-    // startProvisionAP will also set WiFi mode appropriately
-    // and we keep webServer running to accept requests
-    // Start AP with device-specific name
-    String apName = deviceId + "-Setup-" + WiFi.macAddress().substring(12);
-    WiFi.mode(WIFI_AP_STA);
-    bool apOk = WiFi.softAP(apName.c_str());
-    if (apOk) {
-      Serial.printf("AP \"%s\" started, IP=%s\n", apName.c_str(), WiFi.softAPIP().toString().c_str());
-    } else {
-      Serial.println("Failed to start AP");
-    }
-  }
-
-  initEspNow();
-
-  // 开启mDns
-  MDNS.begin("computer");
 
   // ArduinoOTA
   ArduinoOTA.setHostname(deviceId.c_str());
@@ -193,18 +167,39 @@ void setup()
     else if (error == OTA_RECEIVE_ERROR) Serial.println("Receive Failed");
     else if (error == OTA_END_ERROR) Serial.println("End Failed");
   });
-  ArduinoOTA.begin();
-  Serial.println("ArduinoOTA ready");
+
+  wifi.setHostname(deviceId);
+  wifi.onAPStarted([] {
+    webServer.begin();
+    Serial.printf("Setup AP started at %s\n", WiFi.softAPIP().toString().c_str());
+  });
+  wifi.onAPStopped([] {
+    webServer.stop();
+    Serial.println("Setup AP stopped");
+  });
+  wifi.onConnected([] {
+    webServer.begin();
+    ArduinoOTA.begin();  // Also starts mDNS with the device hostname.
+    Serial.printf("WiFi connected at %s, channel %d\n",
+                  WiFi.localIP().toString().c_str(), WiFi.channel());
+  });
+  wifi.onDisconnected([] {
+    ArduinoOTA.end();
+    webServer.stop();
+    Serial.println("WiFi disconnected, retrying");
+  });
+  wifi.begin(ssid, password);
+  initEspNow();
 }
 
 void loop()
 {
   serialConfig.poll();
-  ArduinoOTA.handle();
+  wifi.loop();
+  if (wifi.isConnected()) ArduinoOTA.handle();
   loopPrintDebugMsg();
   loopProcessEspNow();
-  webServer.handleClient();
-  MDNS.update();
+  if (wifi.isConnected() || wifi.isAPActive()) webServer.handleClient();
   loopTestButton();
 }
 
@@ -250,43 +245,6 @@ void btnTick()
 void onTestBtnClick()
 {
   Serial.printf("test button click\n");
-}
-
-bool connectWifi()
-{
-  if (ssid.length() == 0) {
-    Serial.println("No SSID configured");
-    return false;
-  }
-
-  Serial.printf("WiFi connecting:%s\n", ssid.c_str());
-  WiFi.mode(WIFI_STA);
-  WiFi.setHostname(deviceId.c_str());
-  WiFi.begin(ssid.c_str(), password.c_str());
-
-  pinMode(PIN_LED, OUTPUT);
-  unsigned long start = millis();
-  const unsigned long timeout = 15000; // 15s timeout
-  while (WiFi.status() != WL_CONNECTED && (millis() - start) < timeout)
-  {
-  serialConfig.poll();
-    digitalWrite(PIN_LED, HIGH);
-    delay(200);
-    digitalWrite(PIN_LED, LOW);
-    delay(200);
-    Serial.printf(".");
-  }
-
-  if (WiFi.status() != WL_CONNECTED) {
-    Serial.println("\nWiFi connect failed or timed out");
-    return false;
-  }
-
-  Serial.println("\nWiFi connected");
-  Serial.printf("IP address: %s\r\n", WiFi.localIP().toString().c_str());
-  Serial.printf("mac address: %s\r\n", WiFi.macAddress().c_str());
-  digitalWrite(PIN_LED, HIGH);
-  return true;
 }
 
 void resetDeviceConfigValues()
@@ -685,6 +643,16 @@ String readFile(const char *path)
 
 void initWebServer()
 {
+  // Filter before dispatch, including before the HTTP firmware upload handler.
+  webServer.addHook([](const String &method, const String &url, WiFiClient *,
+                       ESP8266WebServer::ContentTypeFunction) {
+    if (wifi.isAPActive()) {
+      const bool allowed = (method == "GET" && (url == "/" || url == "/provision" || url == "/scan"))
+                        || (method == "POST" && (url == "/saveWifi" || url == "/provision/activity"));
+      if (!allowed) return ESP8266WebServer::CLIENT_MUST_STOP;
+    }
+    return ESP8266WebServer::CLIENT_REQUEST_CAN_CONTINUE;
+  });
   webServer.on("/", webRoot);
   webServer.on("/vue.min.js", webVueJs);
   webServer.on("/axios.min.js", webAxiosJs);
@@ -698,17 +666,19 @@ void initWebServer()
   webServer.on("/configFile", HTTP_POST, webConfigFileSave);
 
   webServer.on("/provision", HTTP_GET, webProvision);
+  webServer.on("/provision/activity", HTTP_POST, [] {
+    wifi.noteActivity();
+    webServer.send(204);
+  });
   webServer.on("/scan", HTTP_GET, webScanNetworks);
   webServer.on("/saveWifi", HTTP_POST, webSaveWifi);
   webServer.onNotFound(webNotFound);
   updateServer.setup(&webServer);
-  webServer.begin();
-  Serial.println("webServer started");
 }
 
 void webRoot()
 {
-  if (provisioningMode) {
+  if (wifi.isAPActive()) {
     webProvision();
     return;
   }
@@ -719,7 +689,7 @@ void webRoot()
 
 void webProvision()
 {
-  // Simple provisioning page: list networks via JS (uses /scan) and POST to /saveWifi
+  wifi.noteActivity();
   const char* page = R"HTML(<!DOCTYPE html>
 <html>
   <head>
@@ -739,6 +709,10 @@ void webProvision()
       <div style="margin-top:10px"><button type="submit">Save and Reboot</button></div>
     </form>
     <script>
+      function noteActivity() {
+        fetch('/provision/activity', {method: 'POST'}).catch(() => {});
+      }
+      document.getElementById('frm').addEventListener('change', noteActivity);
       function scan(){
         fetch('/scan').then(r=>r.json()).then(list=>{
           const container = document.getElementById('networks');
@@ -748,7 +722,7 @@ void webProvision()
             const a = document.createElement('a');
             a.href = '#';
             a.textContent = n.ssid + ' (' + n.rssi + ')';
-            a.onclick = function(){ document.getElementById('ssid').value = n.ssid; return false; };
+            a.onclick = function(){ document.getElementById('ssid').value = n.ssid; noteActivity(); return false; };
             d.appendChild(a);
             container.appendChild(d);
           });
@@ -764,6 +738,7 @@ void webProvision()
 
 void webScanNetworks()
 {
+  wifi.noteActivity();
   int n = WiFi.scanNetworks();
   String out = "[";
   for (int i = 0; i < n; ++i) {
@@ -778,7 +753,7 @@ void webScanNetworks()
 
 void webSaveWifi()
 {
-  // POST handler: expects form fields 'ssid' and 'password'
+  wifi.noteActivity();
   if (webServer.method() != HTTP_POST) {
     webServer.send(405, "text/plain", "Method Not Allowed");
     return;
